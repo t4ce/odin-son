@@ -54,6 +54,7 @@ run_compiler :: proc(argc: uintptr, argv: [^]cstring) -> i32 {
     debug := false
     output_explicit := false
     gpu_xelp := false
+    configs := make(map[string]string, context.temp_allocator)
     for i := uintptr(1); i < argc; i += 1 {
         arg := string(argv[i])
         switch {
@@ -85,6 +86,11 @@ run_compiler :: proc(argc: uintptr, argv: [^]cstring) -> i32 {
             found := false
             for l in OPT_LEVELS { if l.name == name { level = l; found = true; break } }
             if !found { fmt.eprintln("unknown optimization level:", name); return 1 }
+        case strings.has_prefix(arg, "-define:"):
+            name, value, ok := typecheck.parse_config_define(arg[len("-define:"):])
+            if !ok { fmt.eprintfln("invalid configuration definition %q; expected -define:NAME=value", arg); return 1 }
+            if _, exists := configs[name]; exists { fmt.eprintfln("configuration %q is defined more than once", name); return 1 }
+            configs[name] = value
         case strings.has_prefix(arg, "-"):
             fmt.eprintln("unknown flag:", arg); return 1
         case:
@@ -115,6 +121,7 @@ run_compiler :: proc(argc: uintptr, argv: [^]cstring) -> i32 {
     defer typecheck.types_deinit(&types)
     global: typecheck.Global_Ctx
     global.root = root
+    global.configs = configs
     // Old SDK assets can outlive the package that installed them. Loading them
     // implicitly exceeds the bounded native compiler's source arena.
     if collections_enabled {

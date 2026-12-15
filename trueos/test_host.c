@@ -14,6 +14,7 @@ void *trueos_cabi_calloc(size_t n, size_t s) { void *p = calloc(n, s); if (p) ++
 void *trueos_cabi_realloc(void *p, size_t n) { void *q = realloc(p, n); if (!p && q) ++guest_allocations; else if (p && !n) --guest_allocations; return q; }
 void trueos_cabi_free(void *p) { if (p) { assert(guest_allocations); --guest_allocations; } free(p); }
 void *sys_alloc_aligned(size_t n, size_t a) { void *p = NULL; if (posix_memalign(&p, a, n)) return NULL; ++guest_allocations; return p; }
+void sys_dealloc(void *p) { trueos_cabi_free(p); }
 void trueos_cabi_write(uint32_t s, const void *p, size_t n) {
     if (getenv("TRUEOS_TEST_LINE_WRITES") && n >= 9 &&
         (!memcmp(p, "odin-son:", 9) || !memcmp(p, "[odin-son", 9))) {

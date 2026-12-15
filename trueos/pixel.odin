@@ -36,7 +36,7 @@ compile_pixel_file :: proc(input, output: string) -> i32 {
     if !select_pixel_entry(&ctx) do return 1
     typecheck.typecheck_program(&ctx)
     if ctx.error_cnt != 0 do return 1
-    if len(ctx.procs) != 2 || len(ctx.procs[1].params) < 2 || len(ctx.procs[1].params) > 8 || len(ctx.procs[1].rets) != 1 || ctx.procs[1].rets[0] != .F32 || ctx.shader_uniform_bytes != 0 {
+    if len(ctx.procs) != 2 || len(ctx.procs[1].params) < 2 || len(ctx.procs[1].params) > 8 || len(ctx.procs[1].rets) != 1 || ctx.procs[1].rets[0] != .F32 || has_shader_globals(&ctx) {
         fmt.eprintln("framebuffer shader requires one main or tagged GPU procedure with 2..8 f32 parameters and one f32 result, without helper procedures or global uniforms")
         return 1
     }
@@ -57,7 +57,38 @@ compile_pixel_file :: proc(input, output: string) -> i32 {
     return 0
 }
 
+has_shader_globals :: proc(ctx: ^Gen_Ctx) -> bool {
+    for glob in ctx.globals {
+        if glob.align != 0 do return true
+    }
+    return false
+}
+
+declaration_tag :: proc(decl: ^ast.Value_Decl) -> string {
+    for attr in decl.attributes {
+        for elem in attr.elems {
+            field := elem.derived.(^ast.Field_Value) or_continue
+            name := field.field.derived.(^ast.Ident) or_continue
+            value := field.value.derived.(^ast.Basic_Lit) or_continue
+            if name.name == "tag" && len(value.tok.text) >= 2 && value.tok.text[0] == '"' {
+                return value.tok.text[1:len(value.tok.text)-1]
+            }
+        }
+    }
+    return ""
+}
+
 select_pixel_entry :: proc(ctx: ^Gen_Ctx) -> bool {
+    gpu_names := make([dynamic]string, ctx.types.allocator)
+    for stmt in ctx.files[0].decls {
+        vd := stmt.derived.(^ast.Value_Decl) or_continue
+        if declaration_tag(vd) != "gpu" do continue
+        for name_expr in vd.names {
+            id := name_expr.derived.(^ast.Ident) or_continue
+            append(&gpu_names, id.name)
+        }
+    }
+    if len(gpu_names) > 1 {fmt.eprintln("shader requires exactly one tagged GPU procedure"); return false}
     entries := make([dynamic]typecheck.Decl, ctx.types.allocator)
     defer delete(entries)
     typecheck.collect_decls(ctx.files[0], &entries, 0)
@@ -65,9 +96,7 @@ select_pixel_entry :: proc(ctx: ^Gen_Ctx) -> bool {
     main_entry := -1
     for decl, i in entries {
         if decl.name == "main" do main_entry = i
-        if decl.shader_tag != "gpu" do continue
-        if selected != -1 {fmt.eprintln("shader requires exactly one tagged GPU procedure"); return false}
-        selected = i
+        if len(gpu_names) == 1 && decl.name == gpu_names[0] do selected = i
     }
     if selected == -1 {
         if main_entry == -1 {fmt.eprintln("shader requires main or one @(tag = \"gpu\") procedure"); return false}
@@ -76,6 +105,7 @@ select_pixel_entry :: proc(ctx: ^Gen_Ctx) -> bool {
     lit, ok := entries[selected].value.derived.(^ast.Proc_Lit)
     if !ok || lit.body == nil {fmt.eprintln("GPU tag requires a procedure body"); return false}
     // Legacy sources include a CPU main; only the tagged entry belongs to the GPU module.
+    ctx.global.entry_point = entries[selected].name
     ctx.modules[0].decl_idx = nil
     typecheck.module_add_decls(ctx, 0, entries[selected:selected+1])
     return true

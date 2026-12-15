@@ -221,12 +221,13 @@ schedule_graph :: proc(
 
 			// The other != tree check is not enough, rotated loops cause the
 			// tree to be different from both if branches
-			new_deepest := select(deepest, other, true)
-			if new_deepest != deepest && deepest != nil {
-				new_deepest.parent = select(new_deepest.parent, deepest, true)
-				new_deepest.infinite = false
+			if deepest != nil && other != nil && deepest != other {
+				hi := select(deepest, other, true)
+				lo := select(deepest, other, false)
+				hi.parent = select(hi.parent, lo, true)
+				hi.infinite = false
 			}
-			deepest = new_deepest
+			deepest = select(deepest, other, true)
 
 			if other != tree {
 				//fmt.assertf(tree != ctx.root, "%v", rawptr(other))

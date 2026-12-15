@@ -84,13 +84,14 @@ def main():
             assert b'cannot write' in result.stderr
             assert not failed_output.exists()
         modules = ROOT / 'test-programs/module-imports/main.odin'
-        run([exe, modules, '-o', work / 'imports.o'])
+        module_defines = ['-define:MODULE_IMPORTS_BASE=0x20', '-define:MODULE_IMPORTS_ENABLED=true', '-define:MODULE_IMPORTS_LABEL=constants']
+        run([exe, modules, *module_defines, '-o', work / 'imports.o'])
         run(['gcc', work / 'imports.o', '-o', work / 'imports'])
         # Both compiler builds must produce the same externally visible result.
         desktop = work / 'desktop.o'
         env = dict(os.environ)
         env.setdefault('ODIN_ROOT', str(Path(shutil.which(os.environ.get('ODIN', 'odin'))).resolve().parent))
-        run([os.environ.get('ODIN_SON_DESKTOP', ROOT / 'odin-son'), modules, '-o', desktop], env=env)
+        run([os.environ.get('ODIN_SON_DESKTOP', ROOT / 'odin-son'), modules, *module_defines, '-o', desktop], env=env)
         run(['gcc', desktop, '-o', work / 'desktop'])
         native_result = subprocess.run([work / 'imports'], capture_output=True, timeout=12)
         desktop_result = subprocess.run([work / 'desktop'], capture_output=True, timeout=12)
